@@ -1,6 +1,6 @@
 # CI capacity analysis
 
-PolicyEngine and Axiom merged 3,399 pull requests in October 2026, 16 times as many as in October 2025. This repository counts those merges. It also measures how long checks on pull requests to PolicyEngine's US model ([policyengine-us](https://github.com/PolicyEngine/policyengine-us)) took to pass in the two weeks before and the two weeks after PolicyEngine moved from GitHub Team to GitHub Enterprise Cloud on October 23, 2026, and it counts how often the organization ran at the Team plan's 60-job limit.
+PolicyEngine merged 2,454 pull requests in October 2026, 11.6 times as many as in October 2025, and PolicyEngine and Axiom together merged 3,399. This repository counts those merges. It also measures how long checks on pull requests to PolicyEngine's US model ([policyengine-us](https://github.com/PolicyEngine/policyengine-us)) took to pass in the two weeks before and the two weeks after PolicyEngine moved from GitHub Team to GitHub Enterprise Cloud on October 23, 2026, and it counts how often the organization ran at the Team plan's 60-job limit.
 
 ## Merged pull requests
 
@@ -20,7 +20,7 @@ PolicyEngine and Axiom merged 3,399 pull requests in October 2026, 16 times as m
 
 <img src="figures/us_pr_check_time.png" alt="Time for pull request checks to pass" width="560">
 
-| | Oct 9–22, GitHub Team | Oct 25–Nov 7, GitHub Enterprise |
+| | Oct 9–22, GitHub Team | Oct 25–Nov 7, GitHub Enterprise Cloud |
 |---|---:|---:|
 | Jobs GitHub runs at once for the organization | 60 | 500 |
 | Pull request runs created in the window, with skipped drafts and cancelled runs | 1,381 | 1,214 |
@@ -36,8 +36,8 @@ PolicyEngine and Axiom merged 3,399 pull requests in October 2026, 16 times as m
 Three changes separate the windows, and this analysis doesn't split the gain among them:
 
 - When PolicyEngine moved to Enterprise Cloud, GitHub raised its limit from 60 to 500 jobs at once on standard runners ([GitHub's Actions limits](https://docs.github.com/en/actions/reference/limits)). The organization's plan first read `enterprise` at 16:25 UTC on October 23.
-- In [policyengine-us#10416](https://github.com/PolicyEngine/policyengine-us/pull/10416), merged at 22:05 UTC on October 23, Ziming Hua removed caps that held each pull request's Baseline and Contrib test suites to six jobs at a time. He had added them on October 15, in [policyengine-us#10231](https://github.com/PolicyEngine/policyengine-us/pull/10231), to share the organization's 60 runners among pull requests.
-- In [policyengine-us#10439](https://github.com/PolicyEngine/policyengine-us/pull/10439), merged at 01:30 UTC on October 24, he moved the Rest Python tests, the longest path through CI, from two runners in sequence to parallel shards that a planning job balances from recent test timings. Those tests used more runner time afterward, a median 177 runner-minutes a run against 99, and finished sooner because the shards ran side by side.
+- In [policyengine-us#10416](https://github.com/PolicyEngine/policyengine-us/pull/10416), merged at 22:05 UTC on October 23, Ziming Hua removed caps that held each pull request's Baseline and Contrib test suites to six jobs at a time. He had added them on October 15, in [policyengine-us#10231](https://github.com/PolicyEngine/policyengine-us/pull/10231), which also made Contrib wait for Baseline, so that a pull request's checks ran at most 11 jobs at once instead of about 25 and competed less for the organization's runners. #10416 kept Contrib waiting for Baseline.
+- In [policyengine-us#10439](https://github.com/PolicyEngine/policyengine-us/pull/10439), merged at 01:30 UTC on October 24, he moved the Rest Python tests, the longest-running part of the checks, from two runners in sequence to 4 to 12 parallel shards. A planning job balances the shards using test times from a recent successful run on the main branch. Those tests used more runner time afterward, a median 177 runner-minutes a run against 99, and finished sooner because the shards ran side by side.
 
 The comparison leaves out October 23 and 24.
 
@@ -49,11 +49,13 @@ The caps did not cover the other jobs, which also waited. Before the caps, Basel
 | Oct 9–22, 90 runs created after it merged | 34.6 min (98.4) | 11.3 min (45.1) |
 | Oct 25–Nov 7, 200 runs | 3 s (4 s) | 3 s (4 s) |
 
+Leaving out the Baseline and Contrib jobs in the 90 runs created after #10231 merged, the before window's other 3,300 jobs waited a median 12.6 minutes (95% interval 7.2–21.0), and 59.8% waited over 5 minutes (`wait_without_cap_held_jobs` in [`data/us_pr_ci_summary.json`](data/us_pr_ci_summary.json)).
+
 ## The 60-job limit
 
-GitHub's limits page gives an organization on the Team plan 60 jobs at once on standard GitHub-hosted runners, across all of its repositories. [`scripts/org_concurrency.py`](scripts/org_concurrency.py) counts the jobs running and waiting in each minute from October 9 to 22 in 12 PolicyEngine repositories. Runs created there in those two weeks started 57,357 jobs on standard runners. Jobs in other repositories, and in runs created before October 9, count toward the limit too, so the organization ran at least this many at once.
+GitHub's limits page gives the Team plan 60 jobs at once on standard GitHub-hosted runners, without saying whether the limit covers one repository or a whole organization. The counts below show 12 repositories together stopping at 60. [`scripts/org_concurrency.py`](scripts/org_concurrency.py) counts the jobs running and waiting in each minute from October 9 to 22 in 12 PolicyEngine repositories. Runs created there in those two weeks started 57,357 jobs on standard runners. Jobs in other repositories, and in runs created before October 9, count toward the limit too, so these counts understate how many jobs the organization ran at once.
 
-- Those repositories ran 60 jobs at once in 4,025 of the 20,160 minutes (67 hours), and 55 or more in 9,842 (49%).
+- Those repositories ran 60 or more jobs at once in 4,025 of the 20,160 minutes (67 hours), and 55 or more in 9,842 (49%).
 - The count never passed 60, apart from two minutes at 61.
 - At least one job waited to start in 12,156 minutes (60%).
 

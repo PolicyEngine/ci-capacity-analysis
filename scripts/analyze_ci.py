@@ -9,7 +9,8 @@ Intervals: 95% percentile bootstrap over sampled runs (2,000 draws, seeded), so 
 inside one run stay together.
 Waits also split by suite: jobs in the Baseline and Contrib matrices, which policyengine-us#10231
 capped at six jobs at a time from 2026-10-15T16:46Z until #10416 removed the caps, against every
-other job; the before window also splits at #10231's merge, by when each run was created.
+other job; the before window also splits at #10231's merge, by when each run was created, and
+wait_without_cap_held_jobs leaves out the Baseline and Contrib jobs in runs created after that merge.
 Writes data/us_pr_ci_summary.json and prints a table.
 """
 
@@ -78,6 +79,17 @@ def wait_by_suite(runs):
     }
 
 
+def wait_without_cap_held(runs):
+    """Job waits leaving out the Baseline and Contrib jobs in runs created once #10231's caps applied,
+    since the caps held those jobs as well as the 60-job limit. Every job in earlier runs stays."""
+    def keep_for(run):
+        return (lambda j: not in_capped_suite(j)) if t(run["created_at"]) >= t(CAPS_SET) else None
+    by_run = [job_waits(r, keep_for(r)) for r in runs]
+    xs = [w for ws in by_run for w in ws]
+    return {"runs": len(runs), "jobs": len(xs), "median": median(xs), "median_95ci": bootstrap_median(by_run),
+            "share_over_5": sum(w > 5 for w in xs) / len(xs) if xs else None}
+
+
 def rest_runner_minutes(runs):
     """Runner minutes the Rest Python test jobs used per run, for runs whose Rest jobs all passed."""
     totals = []
@@ -123,6 +135,7 @@ def main():
         "runs_created_before_caps": wait_by_suite([r for r in before if t(r["created_at"]) < t(CAPS_SET)]),
         "runs_created_with_caps": wait_by_suite([r for r in before if t(r["created_at"]) >= t(CAPS_SET)]),
     }
+    out["before"]["wait_without_cap_held_jobs"] = wait_without_cap_held(before)
     b, a = out["before"], out["after"]
     out["ratios"] = {
         "passing_check_median_before_over_after": b["passing_check_minutes"]["median"] / a["passing_check_minutes"]["median"],

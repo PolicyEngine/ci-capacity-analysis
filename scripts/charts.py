@@ -40,18 +40,19 @@ def text(x, y, s, size=LABEL, fill=INK_2, anchor="start", weight=None, halo=Fals
     return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{fill}" text-anchor="{anchor}"{extra}>{s}</text>'
 
 
-def header(title, subtitle):
+def header(title, subtitle, sub_size=SUB, sub_y=100, sub_step=34):
+    """subtitle: one line, or a list of lines set sub_step apart from sub_y down."""
+    subs = [subtitle] if isinstance(subtitle, str) else list(subtitle)
     return [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="{FONT}">',
         f'<rect width="{W}" height="{H}" fill="{SURFACE}"/>',
         text(32, 64, title, size=TITLE, fill=INK, weight=600),
-        text(32, 100, subtitle, size=SUB),
-    ]
+    ] + [text(32, sub_y + sub_step * k, line, size=sub_size) for k, line in enumerate(subs)]
 
 
-def footer(*lines):
+def footer(*lines, size=SOURCE, step=26):
     lines = list(lines) + [REPO_URL]
-    return [text(32, H - 32 - 26 * (len(lines) - 1 - k), line, size=SOURCE, fill=MUTED) for k, line in enumerate(lines)]
+    return [text(32, H - 32 - step * (len(lines) - 1 - k), line, size=size, fill=MUTED) for k, line in enumerate(lines)]
 
 
 def column(x, y_top, y_bottom, bar, fill, rounded, radius=5):
@@ -108,23 +109,25 @@ def check_time():
     s = json.load(open(os.path.join(ROOT, "data", "us_pr_ci_summary.json")))
     left, right, x_max_h = 44, 756, 7
     xs = lambda m: left + (right - left) * min(m / 60, x_max_h) / x_max_h  # noqa: E731
+    # Phone-sized type: at 343 CSS px wide the 800-unit view scales by about 0.43, so 28 units
+    # read as 12 px and 24 as 10 px.
     out = header("Time for pull request checks to pass",
-                 "PolicyEngine's US model. Each dot: one run that passed on the first try.")
-    rows = [("before", BEFORE, 306, "Oct 9–22, 2026", ["GitHub Team: 60 jobs at once"]),
-            ("after", AFTER, 578, "Oct 25–Nov 7, 2026", ["GitHub Enterprise: 500 jobs at once,",
-                                                         "plus our job caps lifted and longest tests split"])]
-    grid_bottom = 646
+                 ["PolicyEngine's US model. Each dot marks a run", "that passed on the first try."], sub_size=28, sub_y=104)
+    rows = [("before", BEFORE, 330, "Oct 9–22, 2026", ["GitHub Team: 60 jobs at once"]),
+            ("after", AFTER, 585, "Oct 25–Nov 7, 2026", ["GitHub Enterprise Cloud: 500 jobs at once.",
+                                                         "We lifted our job caps and split our longest tests."])]
+    grid_bottom = 643
     for hour in range(0, x_max_h + 1):
         x = xs(hour * 60)
         for _, _, cy, _, _ in rows:
             out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{cy - 58}" y2="{cy + 58}" stroke="{GRID}" stroke-width="1.5"/>')
-        out.append(text(x, grid_bottom + 30, f"{hour} h" if hour else "0", fill=MUTED, anchor="middle", size=20))
+        out.append(text(x, grid_bottom + 30, f"{hour} h" if hour else "0", fill=MUTED, anchor="middle", size=24))
     for name, color, cy, dates, plan in rows:
         w = s[name]
         top = cy - 138 if name == "before" else cy - 126
-        out.append(text(32, top, dates, size=24, fill=INK, weight=600))
+        out.append(text(32, top, dates, size=28, fill=INK, weight=600))
         for k, line in enumerate(plan):
-            out.append(text(32, top + 28 + 26 * k, line, size=21))
+            out.append(text(32, top + 32 + 30 * k, line, size=25))
         rng = random.Random(f"jitter|{name}")
         for m in w["passing_check_minutes_all"]:
             out.append(f'<circle cx="{xs(m):.1f}" cy="{cy + rng.uniform(-40, 40):.1f}" r="6" fill="{color}" '
@@ -137,9 +140,8 @@ def check_time():
             out.append(text(mx, cy - 64, label, size=VALUE, fill=INK, anchor="middle", weight=600, halo=True))
         else:
             out.append(text(xs(max(w["passing_check_minutes_all"])) + 22, cy + 9, label, size=VALUE, fill=INK, weight=600, halo=True))
-    first_try = f"{s['before']['strict_success_runs']} and {s['after']['strict_success_runs']}"
-    out += footer("Source: GitHub Actions API. Dots show the first-try passes",
-                  f"({first_try}) among 200 random finished runs per period.")
+    out += footer("Source: GitHub Actions API",
+                  f"{s['before']['sampled_runs']} random finished runs per period", size=24, step=28)
     out.append("</svg>")
     return "\n".join(out)
 
