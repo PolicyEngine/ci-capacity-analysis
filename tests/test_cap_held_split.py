@@ -8,7 +8,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-import analyze_ci  # noqa: E402
+import analyze_ci
 
 
 def job(name, created, started):
@@ -31,3 +31,14 @@ def test_only_capped_suite_jobs_in_capped_runs_drop_out():
     assert out["jobs"] == 3
     assert out["median"] == 8
     assert abs(out["share_over_5"] - 2 / 3) < 1e-12
+
+
+def test_rest_runner_minutes_requires_every_first_attempt_shard_to_pass():
+    shard = job("Python tests / Full Suite - Rest (Python shard 1)",
+                "2026-10-16T20:00:00Z", "2026-10-16T22:00:00Z")
+    skipped = {**shard, "name": "Full Suite - Rest (Python shard 2)",
+               "runner_name": None, "conclusion": "skipped"}
+    rerun = {**shard, "run_attempt": 2}
+    assert analyze_ci.rest_runner_minutes(
+        [{"jobs": [shard, rerun]}, {"jobs": [shard, skipped]}]
+    ) == {"runs": 1, "median": 60}

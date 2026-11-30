@@ -29,7 +29,7 @@ BEFORE, AFTER = "#86b6ef", "#2a78d6"
 FONT = "Helvetica Neue, Helvetica, Arial, sans-serif"
 W, H = 800, 800
 TITLE, SUB, LABEL, VALUE, SOURCE = 36, 23, 22, 26, 19
-MONTH_NAMES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 REPO_URL = "github.com/PolicyEngine/ci-capacity-analysis"
 
 
@@ -65,9 +65,12 @@ def column(x, y_top, y_bottom, bar, fill, rounded, radius=5):
 
 
 def merged_prs():
-    rows = [r for r in csv.DictReader(open(os.path.join(ROOT, "data", "merged_prs_monthly.csv"))) if r["partial"] == "False"]
     import datetime as dt
-    day = dt.date.fromisoformat(open(os.path.join(ROOT, "data", "merged_prs_fetched_at.txt")).read().strip()[:10])
+
+    with open(os.path.join(ROOT, "data", "merged_prs_monthly.csv"), newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["partial"] == "False"]
+    with open(os.path.join(ROOT, "data", "merged_prs_fetched_at.txt")) as f:
+        day = dt.date.fromisoformat(f.read().strip()[:10])
     fetched = f"{MONTH_NAMES[day.month - 1]} {day.day}, {day.year}"
     left, right, top, bottom, bar, gap = 92, 776, 214, 640, 38, 2
     y_max = 4000
@@ -106,7 +109,8 @@ def merged_prs():
 
 
 def check_time():
-    s = json.load(open(os.path.join(ROOT, "data", "us_pr_ci_summary.json")))
+    with open(os.path.join(ROOT, "data", "us_pr_ci_summary.json")) as f:
+        s = json.load(f)
     left, right, x_max_h = 44, 756, 7
     xs = lambda m: left + (right - left) * min(m / 60, x_max_h) / x_max_h  # noqa: E731
     # Phone-sized type: at 343 CSS px wide the 800-unit view scales by about 0.43, so 28 units
@@ -117,7 +121,7 @@ def check_time():
             ("after", AFTER, 585, "Oct 25–Nov 7, 2026", ["GitHub Enterprise Cloud: 500 jobs at once.",
                                                          "We lifted our job caps and split our longest tests."])]
     grid_bottom = 643
-    for hour in range(0, x_max_h + 1):
+    for hour in range(x_max_h + 1):
         x = xs(hour * 60)
         for _, _, cy, _, _ in rows:
             out.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{cy - 58}" y2="{cy + 58}" stroke="{GRID}" stroke-width="1.5"/>')
@@ -148,7 +152,8 @@ def check_time():
 
 def save(name, svg):
     path = os.path.join(FIG, f"{name}.svg")
-    open(path, "w", encoding="utf-8").write(svg)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(svg)
     if shutil.which("rsvg-convert"):
         subprocess.run(["rsvg-convert", "-w", "1600", "-h", "1600", path, "-o", os.path.join(FIG, f"{name}.png")], check=True)
     print("wrote", path)

@@ -9,12 +9,11 @@ All times are ISO 8601 strings from the GitHub Actions REST API, in UTC.
   suites run at most six jobs at a time from 2026-10-15T16:46Z, until #10416 removed the caps
   at 2026-10-23T22:05Z;
 - standard pool: jobs with a standard GitHub-hosted label (such as ubuntu-latest or
-  ubuntu-24.04-arm), in GitHub's own runner group and not self-hosted. GitHub's plan limit
-  counts these across the organization;
+  ubuntu-24.04-arm), with GitHub's runner group or an unreported group and no self-hosted label;
 - execution: one run of a job on a runner. A re-run attempt lists the jobs it carries over
   again, and those copies count once;
-- concurrency: at each whole minute t, a job runs when started_at <= t < completed_at and waits
-  when created_at <= t < started_at (or < completed_at when it never got a runner).
+- concurrency: at each whole minute t, a job that got a runner runs when
+  started_at <= t < completed_at and waits when created_at <= t < started_at.
 """
 
 import bisect
@@ -50,6 +49,7 @@ def job_waits(run, keep=None):
 
 
 CAPPED_SUITES = ("Baseline tests", "Contrib tests")
+CAPS_SET = "2026-10-15T16:46:11Z"  # policyengine-us#10231 merged
 
 
 def in_capped_suite(job):
@@ -106,17 +106,23 @@ def bootstrap_median(groups, reps=2000, seed="ci-capacity-analysis", level=0.95)
     return lo, hi
 
 
-STANDARD_LABEL = re.compile(r"^(ubuntu|windows|macos)-(latest|\d+(\.\d+)?)(-arm)?$")
+STANDARD_LABEL = re.compile(
+    r"ubuntu-(?:latest|slim|\d{2}\.\d{2}(?:-arm)?)"
+    r"|windows-(?:latest|\d{4}(?:-vs\d{4})?|11(?:-vs\d{4})?-arm)"
+    r"|macos-(?:latest|\d+(?:-intel)?)"
+    r"|xcode-\d+",
+    re.IGNORECASE,
+)
 GITHUB_GROUPS = ("", "github actions")
 
 
 def standard_pool(job):
-    """A job for a standard GitHub-hosted runner: a standard label, in GitHub's own runner group."""
-    labels = job.get("labels") or []
+    """Identify a standard hosted job from its labels and reported runner group."""
+    labels = {label.lower() for label in job.get("labels") or []}
     group = (job.get("runner_group_name") or "").lower()
     if "self-hosted" in labels or group not in GITHUB_GROUPS:
         return False
-    return any(STANDARD_LABEL.match(label) for label in labels)
+    return any(STANDARD_LABEL.fullmatch(label) for label in labels)
 
 
 def executions(jobs):
@@ -136,9 +142,9 @@ def executions(jobs):
         key = (j.get("repo"), j.get("run_id"), j.get("name"), j["runner_name"], j["started_at"], j.get("completed_at"))
         first = kept.get(key)
         if first is None:
-            kept[key] = j
-            out.append(j)
-        elif (j.get("created_at") or "") < (first.get("created_at") or ""):
+            kept[key] = j.copy()
+            out.append(kept[key])
+        elif j.get("created_at") and (not first.get("created_at") or j["created_at"] < first["created_at"]):
             first["created_at"] = j["created_at"]
     return out
 

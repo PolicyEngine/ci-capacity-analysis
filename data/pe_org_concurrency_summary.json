@@ -36,16 +36,16 @@
  "minutes_with_a_job_waiting": 12156,
  "wait_by_jobs_running_at_creation": {
   "0 to 29": {
-   "jobs": 8119,
+   "jobs": 8120,
    "median_wait_minutes": 0.03333333333333333,
    "p90_wait_minutes": 0.06666666666666667,
-   "share_over_5_minutes": 0.03473334154452519
+   "share_over_5_minutes": 0.03472906403940887
   },
   "30 to 44": {
-   "jobs": 7840,
+   "jobs": 7842,
    "median_wait_minutes": 0.03333333333333333,
    "p90_wait_minutes": 0.08333333333333333,
-   "share_over_5_minutes": 0.030357142857142857
+   "share_over_5_minutes": 0.03034940066309615
   },
   "45 to 54": {
    "jobs": 6370,

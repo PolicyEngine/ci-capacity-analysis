@@ -21,7 +21,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
-import metrics  # noqa: E402
+import metrics
 
 BASE = dt.datetime(2026, 10, 1, tzinfo=dt.timezone.utc)
 

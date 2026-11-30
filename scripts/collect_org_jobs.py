@@ -1,4 +1,4 @@
-"""Pull every Actions run, and every job of each run that started, for PolicyEngine's busiest CI repositories.
+"""Pull Actions jobs for PolicyEngine's busiest CI repositories.
 
 Window: runs created 2026-10-09 through 2026-10-22 (UTC), the two weeks before the organization
 left GitHub Team. Read-only REST GETs through an authenticated `gh`; every repository is public.
@@ -35,9 +35,17 @@ KEEP = ("id", "name", "status", "conclusion", "created_at", "started_at", "compl
 def runs_on(repo, day):
     out, page = [], 1
     while True:
-        batch = (rest(f"repos/{ORG}/{repo}/actions/runs?created={day}&per_page=100&page={page}") or {}).get("workflow_runs", [])
+        path = f"repos/{ORG}/{repo}/actions/runs?created={day}&per_page=100&page={page}"
+        response = rest(path)
+        if response is None:
+            raise RuntimeError(f"No workflow-run response for {repo} on {day}, page {page}")
+        if response["total_count"] >= 1000:
+            raise RuntimeError(f"GitHub caps this search at 1,000 runs; use a narrower interval for {repo} on {day}")
+        batch = response["workflow_runs"]
         out += [{"id": r["id"], "created_at": r["created_at"], "conclusion": r["conclusion"]} for r in batch]
         if len(batch) < 100:
+            if len(out) != response["total_count"]:
+                raise RuntimeError(f"Incomplete workflow-run response for {repo} on {day}; retry the collection")
             return out
         page += 1
 
@@ -45,22 +53,30 @@ def runs_on(repo, day):
 def jobs_of(repo, run_id):
     out, page = [], 1
     while True:
-        batch = (rest(f"repos/{ORG}/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}") or {}).get("jobs", [])
+        path = f"repos/{ORG}/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}"
+        response = rest(path)
+        if response is None:
+            raise RuntimeError(f"No jobs response for {repo} run {run_id}, page {page}")
+        batch = response["jobs"]
         out += [{k: j.get(k) for k in KEEP} for j in batch]
         if len(batch) < 100:
+            if len(out) != response["total_count"]:
+                raise RuntimeError(f"Incomplete jobs response for {repo} run {run_id}; retry the collection")
             return out
         page += 1
 
 
 def saved_ids(path):
-    """Runs whose latest saved record shows every job completed."""
+    """Runs whose latest saved record shows at least one job and no unfinished jobs."""
     if not os.path.exists(path):
         return set()
     done = {}
-    for line in open(path):
-        if line.strip():
-            record = json.loads(line)
-            done[record["id"]] = all(j.get("status") == "completed" for j in record["jobs"])
+    with open(path) as records:
+        for line in records:
+            if line.strip():
+                record = json.loads(line)
+                jobs = record["jobs"]
+                done[record["id"]] = bool(jobs) and all(j.get("status") == "completed" for j in jobs)
     return {run_id for run_id, complete in done.items() if complete}
 
 

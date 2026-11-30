@@ -84,8 +84,10 @@ def test_standard_pool_follows_labels_and_group():
     assert metrics.standard_pool({"labels": ["ubuntu-latest"], "runner_group_name": "GitHub Actions"})
     assert metrics.standard_pool({"labels": ["macos-14"], "runner_group_name": None})
     assert metrics.standard_pool({"labels": ["ubuntu-24.04-arm"], "runner_group_name": ""})
+    for label in ("Ubuntu-Slim", "macos-15-intel", "windows-2025-vs2026", "windows-11-vs2026-arm", "xcode-27"):
+        assert metrics.standard_pool({"labels": [label], "runner_group_name": "GitHub Actions"})
     assert not metrics.standard_pool({"labels": ["ubuntu-latest"], "runner_group_name": "Larger runners"})
-    assert not metrics.standard_pool({"labels": ["self-hosted", "ubuntu-latest"]})
+    assert not metrics.standard_pool({"labels": ["Self-Hosted", "ubuntu-latest"]})
     assert not metrics.standard_pool({"labels": ["ubuntu-big"], "runner_group_name": "Compute"})
     assert not metrics.standard_pool({"labels": ["ubuntu-latest"], "runner_group_name": "Compute"})
     assert not metrics.standard_pool({"labels": ["ubuntu-latest-4-cores"], "runner_group_name": "GitHub Actions"})
@@ -109,6 +111,7 @@ def test_a_carried_over_job_counts_once_and_a_rerun_counts_twice():
     assert len(rows) == 4 and len(ran) == 3
     kept = next(j for j in ran if j["run_id"] == 1 and j["started_at"] == first["started_at"])
     assert kept["created_at"] == first["created_at"]   # the earliest creation survives, so the wait is 2 minutes
+    assert carried["created_at"] != kept["created_at"]
     assert all(metrics.minutes(j["created_at"], j["started_at"]) >= 0 for j in ran)
     hi = LO + dt.timedelta(minutes=20)
     running = metrics.sweep([(metrics.t(j["started_at"]), metrics.t(j["completed_at"])) for j in ran], LO, hi)
@@ -136,6 +139,27 @@ def test_quantile_takes_the_nearest_rank():
     assert metrics.quantile(range(1, 11), 0.9) == 9 and metrics.quantile([7], 0.5) == 7
 
 
+def test_only_jobs_that_got_a_runner_have_observed_waits():
+    import org_concurrency as oc
+
+    rows = [job("Test", 60, 120, 180), job("Skipped", 0, 600, 30, runner=None),
+            job("Cancelled", 0, None, 60, runner=None), job("Reversed timestamp", 0, 30, 20)]
+    assert oc.intervals(rows) == ([(at(120), at(180))], [(at(60), at(120)), (at(0), at(30))])
+
+
+def test_wait_table_uses_the_first_job_in_the_run_to_classify_caps():
+    import org_concurrency as oc
+
+    cutoff = int((metrics.t(oc.CAPS_SET) - LO).total_seconds())
+    repo = "policyengine-us"
+    rows = [job("Lint", cutoff - 60, cutoff, cutoff + 60, repo=repo),
+            job("Baseline tests", cutoff + 60, cutoff + 180, cutoff + 240, repo=repo),
+            job("Contrib tests", cutoff, cutoff + 600, cutoff + 660, repo=repo, run_id=2)]
+    group = oc.wait_by_running(rows, [], LO, at(cutoff + 3600))["0 to 29"]
+    assert group["jobs"] == 2
+    assert group["median_wait_minutes"] == 1.5
+
+
 def test_committed_series_rebuilds_from_the_committed_executions():
     import org_concurrency as oc
 
@@ -144,9 +168,11 @@ def test_committed_series_rebuilds_from_the_committed_executions():
     assert all(j["created_at"] <= j["started_at"] for j in ran)                      # no carried-over copy survives
     assert len({(j["runner_name"], j["started_at"]) for j in ran}) == len(ran)       # one job per runner at a time
     running, waiting, summary = oc.summarize(rows)
-    saved = list(csv.DictReader(open(os.path.join(ROOT, "data", "pe_org_concurrency_minutes.csv"))))
+    with open(os.path.join(ROOT, "data", "pe_org_concurrency_minutes.csv"), newline="") as f:
+        saved = list(csv.DictReader(f))
     assert [int(r["running"]) for r in saved] == running and [int(r["waiting"]) for r in saved] == waiting
-    assert json.load(open(os.path.join(ROOT, "data", "pe_org_concurrency_summary.json"))) == json.loads(json.dumps(summary))
+    with open(os.path.join(ROOT, "data", "pe_org_concurrency_summary.json")) as f:
+        assert json.load(f) == json.loads(json.dumps(summary))
     assert summary["minutes"] == 14 * 24 * 60 and max(running) <= oc.LIMIT + 1
 
 

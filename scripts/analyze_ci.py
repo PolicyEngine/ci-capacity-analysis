@@ -24,36 +24,39 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from metrics import (  # noqa: E402
+    CAPS_SET,
     bootstrap_median,
     in_capped_suite,
     job_waits,
     median,
     quantile,
+    ran,
     strict_success,
     t,
     wall,
 )
 
-CAPS_SET = "2026-10-15T16:46:11Z"  # policyengine-us#10231 merged
-
 
 def load():
     runs = {}
-    for r in csv.DictReader(open(os.path.join(ROOT, "data", "us_pr_runs_sample.csv"))):
-        runs[int(r["run_id"])] = {"window": r["window"], "id": int(r["run_id"]), "conclusion": r["conclusion"],
-                                  "run_attempt": int(r["run_attempt"]), "created_at": r["created_at"], "jobs": []}
-    for j in csv.DictReader(open(os.path.join(ROOT, "data", "us_pr_jobs_sample.csv"))):
-        runs[int(j["run_id"])]["jobs"].append({
-            "name": j["job"], "status": j["job_status"], "conclusion": j["job_conclusion"] or None,
-            "run_attempt": int(j["job_run_attempt"]) if j["job_run_attempt"] else None,
-            "created_at": j["created_at"] or None, "started_at": j["started_at"] or None,
-            "completed_at": j["completed_at"] or None, "runner_name": "yes" if j["got_runner"] == "True" else None,
-        })
+    with open(os.path.join(ROOT, "data", "us_pr_runs_sample.csv"), newline="") as f:
+        for r in csv.DictReader(f):
+            runs[int(r["run_id"])] = {"window": r["window"], "id": int(r["run_id"]), "conclusion": r["conclusion"],
+                                      "run_attempt": int(r["run_attempt"]), "created_at": r["created_at"], "jobs": []}
+    with open(os.path.join(ROOT, "data", "us_pr_jobs_sample.csv"), newline="") as f:
+        for j in csv.DictReader(f):
+            runs[int(j["run_id"])]["jobs"].append({
+                "name": j["job"], "status": j["job_status"], "conclusion": j["job_conclusion"] or None,
+                "run_attempt": int(j["job_run_attempt"]) if j["job_run_attempt"] else None,
+                "created_at": j["created_at"] or None, "started_at": j["started_at"] or None,
+                "completed_at": j["completed_at"] or None, "runner_name": "yes" if j["got_runner"] == "True" else None,
+            })
     return list(runs.values())
 
 
 def frame_summary(window):
-    rows = [r for r in csv.DictReader(open(os.path.join(ROOT, "data", "us_pr_frame_daily.csv"))) if r["window"] == window]
+    with open(os.path.join(ROOT, "data", "us_pr_frame_daily.csv"), newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["window"] == window]
     by = collections.Counter()
     for r in rows:
         for k, v in r.items():
@@ -80,8 +83,7 @@ def wait_by_suite(runs):
 
 
 def wait_without_cap_held(runs):
-    """Job waits leaving out the Baseline and Contrib jobs in runs created once #10231's caps applied,
-    since the caps held those jobs as well as the 60-job limit. Every job in earlier runs stays."""
+    """Job waits excluding Baseline and Contrib in runs created once #10231's caps applied."""
     def keep_for(run):
         return (lambda j: not in_capped_suite(j)) if t(run["created_at"]) >= t(CAPS_SET) else None
     by_run = [job_waits(r, keep_for(r)) for r in runs]
@@ -91,12 +93,11 @@ def wait_without_cap_held(runs):
 
 
 def rest_runner_minutes(runs):
-    """Runner minutes the Rest Python test jobs used per run, for runs whose Rest jobs all passed."""
+    """Runner minutes for first-attempt Rest test jobs when every such job ran and passed."""
     totals = []
     for r in runs:
-        rest = [j for j in r["jobs"] if "Rest (" in j["name"] and j.get("run_attempt") == 1 and j.get("runner_name")
-                and j.get("started_at") and j.get("completed_at")]
-        if rest and all(j["conclusion"] == "success" for j in rest):
+        rest = [j for j in r["jobs"] if "Full Suite - Rest (" in j["name"] and j.get("run_attempt") == 1]
+        if rest and all(ran(j) and j["conclusion"] == "success" for j in rest):
             totals.append(sum((t(j["completed_at"]) - t(j["started_at"])).total_seconds() / 60 for j in rest))
     return {"runs": len(totals), "median": median(totals)}
 
@@ -141,7 +142,8 @@ def main():
         "passing_check_median_before_over_after": b["passing_check_minutes"]["median"] / a["passing_check_minutes"]["median"],
         "success_or_failure_runs_per_day_after_over_before": a["frame"]["success_or_failure_per_day"] / b["frame"]["success_or_failure_per_day"],
     }
-    json.dump(out, open(os.path.join(ROOT, "data", "us_pr_ci_summary.json"), "w"), indent=1)
+    with open(os.path.join(ROOT, "data", "us_pr_ci_summary.json"), "w") as f:
+        json.dump(out, f, indent=1)
     for name in ("before", "after"):
         w = out[name]
         f = w["frame"]
